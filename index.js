@@ -135,6 +135,7 @@ const ANNOUNCER_EVERY_ROUNDS = 6;    // was 4
 const AUDIENCE_CHANCE        = 0.10; // was 0.20
 const META_CHANCE            = 0.02; // was 0.06
 const POST_FIGHT_DECISION_MS = 10000;
+const AUDIT_USER_ID         = "323990280925872128";
 
 const { runFight } = createFightEngine({
   MAX_HP,
@@ -177,6 +178,9 @@ const commands = [
     )
     .addSubcommand((sub) =>
       sub.setName("help").setDescription("How Unfriendly MMA works")
+    )
+    .addSubcommand((sub) =>
+      sub.setName("audit").setDescription("Restricted operator view of servers this bot is in")
     ),
 ].map((cmd) => cmd.toJSON());
 
@@ -271,6 +275,91 @@ client.on("interactionCreate", async (interaction) => {
   if (interaction.commandName !== "unfriendly-mma") return;
 
   const sub = interaction.options.getSubcommand();
+
+  // ── /unfriendly-mma audit ──────────────────────────────────────────────────
+  if (sub === "audit") {
+    if (interaction.user.id !== AUDIT_USER_ID) {
+      return interaction.reply({ content: "This command isn't for you.", ephemeral: true });
+    }
+
+    await interaction.deferReply({ ephemeral: true });
+
+    const guilds = [...client.guilds.cache.values()].sort((a, b) => b.memberCount - a.memberCount);
+    const embeds = [];
+
+    for (const cached of guilds) {
+      let guild = cached;
+      try {
+        guild = await client.guilds.fetch(cached.id, { withCounts: true, force: true });
+      } catch { /* cached guild is enough */ }
+
+      const members = guild.approximateMemberCount ?? guild.memberCount ?? cached.memberCount ?? "?";
+      const online = guild.approximatePresenceCount;
+      const me = guild.members?.me ?? cached.members?.me;
+      const canTimeout = !!me?.permissions?.has(PermissionsBitField.Flags.ModerateMembers);
+      const block = getMatchBlock(guild.id);
+      const match = !block
+        ? "idle"
+        : block.inProgress
+          ? "match in progress"
+          : `cooldown ${Math.ceil(block.remainingMs / 1000)}s`;
+      const joined = guild.joinedTimestamp
+        ? new Date(guild.joinedTimestamp).toISOString().slice(0, 10)
+        : "unknown";
+
+      let link = "none";
+      if (guild.vanityURLCode) {
+        link = `https://discord.gg/${guild.vanityURLCode}`;
+      } else {
+        const channel = guild.channels.cache.find((ch) => {
+          if (!ch.isTextBased?.() || ch.isThread?.()) return false;
+          return ch.permissionsFor(me)?.has(PermissionsBitField.Flags.CreateInstantInvite);
+        });
+        if (!me) link = "bot member not cached";
+        else if (!channel) link = "no Create Invite permission";
+        else {
+          try {
+            const invite = await channel.createInvite({
+              maxAge: 60 * 60 * 24,
+              maxUses: 1,
+              unique: true,
+              reason: "Operator audit",
+            });
+            link = invite.url;
+          } catch {
+            link = "invite failed";
+          }
+        }
+      }
+
+      embeds.push(
+        new EmbedBuilder()
+          .setColor(0x5865f2)
+          .setTitle(guild.name)
+          .setDescription(
+            [
+              `**ID** \`${guild.id}\``,
+              `**Members** ${members}${online != null ? ` · **Online** ~${online}` : ""}`,
+              `**Bot joined** ${joined}`,
+              `**Match** ${match}`,
+              `**Timeouts** ${canTimeout ? "allowed (Moderate Members)" : "off"}`,
+              `**Link** ${link}`,
+            ].join("\n")
+          )
+      );
+    }
+
+    if (embeds.length === 0) {
+      return interaction.editReply({ content: "This bot isn't in any servers." });
+    }
+
+    const header = `**${embeds.length}** server${embeds.length === 1 ? "" : "s"}. Invites last 24 hours and work once, unless the server has a vanity link.`;
+    await interaction.editReply({ content: header, embeds: embeds.slice(0, 10) });
+    for (let i = 10; i < embeds.length; i += 10) {
+      await interaction.followUp({ embeds: embeds.slice(i, i + 10), ephemeral: true });
+    }
+    return;
+  }
 
   // ── /unfriendly-mma help ───────────────────────────────────────────────────
   if (sub === "help") {
