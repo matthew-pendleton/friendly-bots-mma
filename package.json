@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "discord.js": "^14.0.0",
-    "dotenv": "^16.0.0"
+    "dotenv": "^16.0.0",
+    "exceljs": "^4.4.0"
   }
 }
