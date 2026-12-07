@@ -219,27 +219,42 @@ client.on("interactionCreate", async (interaction) => {
       try {
         await interaction.deferReply({ ephemeral: true });
         const workbook = new ExcelJS.Workbook();
-        const summary = workbook.addWorksheet("Summary");
-        summary.addRows([["Server", guild.name], ["Server ID", guild.id], ["Members (reported)", guild.memberCount], ["Generated", new Date().toISOString()]]);
-        summary.getColumn(1).width = 24;
-        summary.getColumn(2).width = 40;
-        // Full rosters only for explicitly approved servers; default is aggregate.
         const authorized = auditMemberGuilds.has(guild.id);
+        const sheet = workbook.addWorksheet(authorized ? "Members" : "Summary");
+        sheet.columns = [
+          { width: 26 }, { width: 34 }, { width: 34 },
+          { width: 14 }, { width: 18 }, { width: 10 },
+        ];
+        sheet.addRows([
+          ["Server", guild.name],
+          ["Server ID", String(guild.id)],
+          ["Members (reported)", guild.memberCount],
+          ["Generated", new Date().toISOString()],
+          ["Server owner ID", String(guild.ownerId)],
+        ]);
+        // Full rosters only for explicitly approved servers.
         if (authorized) {
           const members = await guild.members.fetch({ time: 120000 });
-          const sheet = workbook.addWorksheet("Members");
-          sheet.columns = [
-            { header: "Discord ID", key: "id", width: 24 },
-            { header: "Username", key: "username", width: 32 },
-            { header: "Display name", key: "displayName", width: 32 },
-            { header: "Bot", key: "bot", width: 10 },
-          ];
-          sheet.getColumn("id").numFmt = "@";
-          sheet.views = [{ state: "frozen", ySplit: 1 }];
-          for (const member of members.values()) {
-            sheet.addRow({ id: member.id, username: member.user.username, displayName: member.displayName, bot: member.user.bot });
+          sheet.addRow(["Exported members", members.size]);
+          sheet.addRow([]);
+          const header = sheet.addRow(["Discord ID", "Username", "Display name", "Owner", "Administrator", "Bot"]);
+          header.font = { bold: true, color: { argb: "FFFFFFFF" } };
+          header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF5865F2" } };
+          const ordered = [...members.values()].sort((a, b) => {
+            const rank = m => m.id === guild.ownerId ? 0 : m.permissions.has(PermissionsBitField.Flags.Administrator) ? 1 : 2;
+            return rank(a) - rank(b) || a.displayName.localeCompare(b.displayName);
+          });
+          for (const member of ordered) {
+            const row = sheet.addRow([
+              String(member.id), member.user.username, member.displayName,
+              member.id === guild.ownerId ? "Yes" : "No",
+              member.permissions.has(PermissionsBitField.Flags.Administrator) ? "Yes" : "No",
+              member.user.bot ? "Yes" : "No",
+            ]);
+            row.getCell(1).numFmt = "@";
           }
-          summary.addRow(["Exported members", members.size]);
+          sheet.autoFilter = { from: { row: header.number, column: 1 }, to: { row: sheet.rowCount, column: 6 } };
+          sheet.views = [{ state: "frozen", ySplit: header.number }];
         }
         const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
         return await interaction.editReply({
