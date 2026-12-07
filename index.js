@@ -23,6 +23,7 @@ const {
   Routes,
   SlashCommandBuilder,
   ActivityType,
+  AttachmentBuilder,
 } = require("discord.js");
 
 require("dotenv").config();
@@ -35,6 +36,7 @@ const {
 } = require("./dialogue");
 
 const { loadStats } = require("./stats");
+const ExcelJS = require("exceljs");
 const { createFightEngine } = require("./fight");
 
 const client = new Client({
@@ -136,6 +138,8 @@ const AUDIENCE_CHANCE        = 0.10; // was 0.20
 const META_CHANCE            = 0.02; // was 0.06
 const POST_FIGHT_DECISION_MS = 10000;
 const AUDIT_USER_ID         = "323990280925872128";
+const auditMemberGuilds = new Set((process.env.AUDIT_MEMBER_GUILD_IDS || "").split(",").map(s => s.trim()).filter(Boolean));
+const auditExportsInProgress = new Set();
 
 const { runFight } = createFightEngine({
   MAX_HP,
@@ -203,6 +207,49 @@ client.on("interactionCreate", async (interaction) => {
   // ── Button: accept/decline challenge ─────────────────────────────────────
   if (interaction.isButton()) {
     const [action, challengerId, defenderId] = interaction.customId.split(":");
+
+    if (action === "audit_export") {
+      if (interaction.user.id !== AUDIT_USER_ID) {
+        return interaction.reply({ content: "This button isn't for you.", ephemeral: true });
+      }
+      const guild = client.guilds.cache.get(challengerId);
+      if (!guild) return interaction.reply({ content: "Server unavailable.", ephemeral: true });
+      if (auditExportsInProgress.size) return interaction.reply({ content: "An audit export is already running.", ephemeral: true });
+      auditExportsInProgress.add(guild.id);
+      try {
+        await interaction.deferReply({ ephemeral: true });
+        const workbook = new ExcelJS.Workbook();
+        const summary = workbook.addWorksheet("Summary");
+        summary.addRows([["Server", guild.name], ["Server ID", guild.id], ["Members (reported)", guild.memberCount], ["Generated", new Date().toISOString()]]);
+        summary.getColumn(1).width = 24;
+        summary.getColumn(2).width = 40;
+        // Full rosters only for explicitly approved servers; default is aggregate.
+        const authorized = auditMemberGuilds.has(guild.id);
+        if (authorized) {
+          const members = await guild.members.fetch({ time: 120000 });
+          const sheet = workbook.addWorksheet("Members");
+          sheet.columns = [
+            { header: "Discord ID", key: "id", width: 24 },
+            { header: "Username", key: "username", width: 32 },
+            { header: "Display name", key: "displayName", width: 32 },
+            { header: "Bot", key: "bot", width: 10 },
+          ];
+          sheet.getColumn("id").numFmt = "@";
+          sheet.views = [{ state: "frozen", ySplit: 1 }];
+          for (const member of members.values()) {
+            sheet.addRow({ id: member.id, username: member.user.username, displayName: member.displayName, bot: member.user.bot });
+          }
+          summary.addRow(["Exported members", members.size]);
+        }
+        const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+        return await interaction.editReply({
+          content: authorized ? "Authorized membership audit." : "Aggregate population audit.",
+          files: [new AttachmentBuilder(buffer, { name: `audit-${guild.id}.xlsx` })],
+        });
+      } finally {
+        auditExportsInProgress.delete(guild.id);
+      }
+    }
 
     if (!["mma_accept", "mma_decline"].includes(action)) return;
 
@@ -297,12 +344,6 @@ client.on("interactionCreate", async (interaction) => {
       const online = guild.approximatePresenceCount;
       const me = guild.members?.me ?? cached.members?.me;
       const canTimeout = !!me?.permissions?.has(PermissionsBitField.Flags.ModerateMembers);
-      const block = getMatchBlock(guild.id);
-      const match = !block
-        ? "idle"
-        : block.inProgress
-          ? "match in progress"
-          : `cooldown ${Math.ceil(block.remainingMs / 1000)}s`;
       const joined = guild.joinedTimestamp
         ? new Date(guild.joinedTimestamp).toISOString().slice(0, 10)
         : "unknown";
@@ -341,7 +382,6 @@ client.on("interactionCreate", async (interaction) => {
               `**ID** \`${guild.id}\``,
               `**Members** ${members}${online != null ? ` · **Online** ~${online}` : ""}`,
               `**Bot joined** ${joined}`,
-              `**Match** ${match}`,
               `**Timeouts** ${canTimeout ? "allowed (Moderate Members)" : "off"}`,
               `**Link** ${link}`,
             ].join("\n")
@@ -354,9 +394,16 @@ client.on("interactionCreate", async (interaction) => {
     }
 
     const header = `**${embeds.length}** server${embeds.length === 1 ? "" : "s"}. Invites last 24 hours and work once, unless the server has a vanity link.`;
-    await interaction.editReply({ content: header, embeds: embeds.slice(0, 10) });
-    for (let i = 10; i < embeds.length; i += 10) {
-      await interaction.followUp({ embeds: embeds.slice(i, i + 10), ephemeral: true });
+    await interaction.editReply({ content: header });
+    for (let i = 0; i < embeds.length; i++) {
+      const guildId = guilds[i].id;
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`audit_export:${guildId}`)
+          .setLabel(auditMemberGuilds.has(guildId) ? "Download Members (.xlsx)" : "Download Summary (.xlsx)")
+          .setStyle(ButtonStyle.Secondary)
+      );
+      await interaction.followUp({ embeds: [embeds[i]], components: [row], ephemeral: true });
     }
     return;
   }
