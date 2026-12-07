@@ -1,9 +1,8 @@
 import os
 import json
-import urllib.request
-import urllib.error
+import subprocess
 
-# 1. Load .env manually & auto-detect token variable
+# 1. Load .env & auto-detect token variable
 TOKEN = None
 if os.path.exists(".env"):
     with open(".env") as f:
@@ -11,37 +10,35 @@ if os.path.exists(".env"):
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                k = k.strip()
-                v = v.strip().strip('"').strip("'")
-                os.environ[k] = v
+                k, v = k.strip(), v.strip().strip('"').strip("'")
                 if "TOKEN" in k.upper() and v:
                     TOKEN = v
 
 if not TOKEN:
-    print("ERROR: Could not find a token variable in .env!")
-    print("Variables found in .env:", [k for k in os.environ if k in open(".env").read()])
+    print("ERROR: No token variable found in .env")
     exit(1)
 
 def discord_api(endpoint, method="GET", data=None):
     url = f"https://discord.com{endpoint}"
-    headers = {
-        "Authorization": f"Bot {TOKEN}",
-        "User-Agent": "DiscordBot (https://discord.com, 1.0)",
-        "Content-Type": "application/json"
-    }
-    body = json.dumps(data).encode("utf-8") if data else None
-    req = urllib.request.Request(url, data=body, headers=headers, method=method)
-    with urllib.request.urlopen(req) as resp:
-        raw = resp.read().decode("utf-8").strip()
-        if not raw:
-            return []
-        return json.loads(raw)
+    cmd = [
+        "curl", "-s", "-X", method,
+        "-H", f"Authorization: Bot {TOKEN}",
+        "-H", "Content-Type: application/json",
+        url
+    ]
+    if data:
+        cmd.extend(["-d", json.dumps(data)])
+    res = subprocess.run(cmd, capture_output=True, text=True)
+    try:
+        return json.loads(res.stdout)
+    except json.JSONDecodeError:
+        print(f"Non-JSON response from {endpoint}:\n{res.stdout[:300]}")
+        exit(1)
 
 # 2. Fetch all servers
-try:
-    guilds = discord_api("/users/@me/guilds")
-except urllib.error.HTTPError as e:
-    print(f"Discord API Error {e.code}: {e.read().decode('utf-8')}")
+guilds = discord_api("/users/@me/guilds")
+if isinstance(guilds, dict) and "message" in guilds:
+    print(f"Discord API Error: {guilds}")
     exit(1)
 
 print(f"Found {len(guilds)} servers:\n---")
@@ -51,28 +48,23 @@ for g in guilds:
     name = g["name"]
     link = f"https://discord.com{gid} (No invite perms)"
 
-    # 3. Try to fetch existing invites (if bot has Manage Server)
-    try:
-        invites = discord_api(f"/guilds/{gid}/invites")
-        if invites:
-            link = f"https://discord.gg{invites[0]['code']}"
-    except urllib.error.HTTPError:
-        # 4. Fallback: try creating a 1-hour invite on the first text channel
-        try:
-            channels = discord_api(f"/guilds/{gid}/channels")
+    # 3. Try existing invites
+    invites = discord_api(f"/guilds/{gid}/invites")
+    if isinstance(invites, list) and len(invites) > 0:
+        link = f"https://discord.gg{invites[0]['code']}"
+    else:
+        # 4. Fallback: create a 1-hour invite on the first text channel
+        channels = discord_api(f"/guilds/{gid}/channels")
+        if isinstance(channels, list):
             for ch in channels:
-                if ch["type"] == 0:  # 0 = Text Channel
-                    try:
-                        inv = discord_api(
-                            f"/channels/{ch['id']}/invites",
-                            method="POST",
-                            data={"max_age": 3600, "max_uses": 1}
-                        )
+                if ch.get("type") == 0:
+                    inv = discord_api(
+                        f"/channels/{ch['id']}/invites",
+                        method="POST",
+                        data={"max_age": 3600, "max_uses": 1}
+                    )
+                    if isinstance(inv, dict) and "code" in inv:
                         link = f"https://discord.gg{inv['code']}"
                         break
-                    except urllib.error.HTTPError:
-                        continue
-        except urllib.error.HTTPError:
-            pass
 
     print(f"Name: {name} | ID: {gid} | Link: {link}")
