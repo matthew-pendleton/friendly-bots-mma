@@ -3,17 +3,24 @@ import json
 import urllib.request
 import urllib.error
 
-# 1. Load .env manually (no packages needed)
+# 1. Load .env manually & auto-detect token variable
+TOKEN = None
 if os.path.exists(".env"):
     with open(".env") as f:
         for line in f:
             line = line.strip()
             if line and not line.startswith("#") and "=" in line:
                 k, v = line.split("=", 1)
-                os.environ[k.strip()] = v.strip().strip('"').strip("'")
+                k = k.strip()
+                v = v.strip().strip('"').strip("'")
+                os.environ[k] = v
+                if "TOKEN" in k.upper() and v:
+                    TOKEN = v
 
-# Update "DISCORD_TOKEN" if your .env uses a different variable name
-TOKEN = os.getenv("DISCORD_TOKEN")
+if not TOKEN:
+    print("ERROR: Could not find a token variable in .env!")
+    print("Variables found in .env:", [k for k in os.environ if k in open(".env").read()])
+    exit(1)
 
 def discord_api(endpoint, method="GET", data=None):
     url = f"https://discord.com{endpoint}"
@@ -25,10 +32,18 @@ def discord_api(endpoint, method="GET", data=None):
     body = json.dumps(data).encode("utf-8") if data else None
     req = urllib.request.Request(url, data=body, headers=headers, method=method)
     with urllib.request.urlopen(req) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+        raw = resp.read().decode("utf-8").strip()
+        if not raw:
+            return []
+        return json.loads(raw)
 
 # 2. Fetch all servers
-guilds = discord_api("/users/@me/guilds")
+try:
+    guilds = discord_api("/users/@me/guilds")
+except urllib.error.HTTPError as e:
+    print(f"Discord API Error {e.code}: {e.read().decode('utf-8')}")
+    exit(1)
+
 print(f"Found {len(guilds)} servers:\n---")
 
 for g in guilds:
