@@ -23,7 +23,7 @@ const {
   Routes,
   SlashCommandBuilder,
   ActivityType,
-  AttachmentBuilder,
+  // AttachmentBuilder, // Audit disabled
 } = require("discord.js");
 
 require("dotenv").config();
@@ -36,7 +36,7 @@ const {
 } = require("./dialogue");
 
 const { loadStats } = require("./stats");
-const ExcelJS = require("exceljs");
+// const ExcelJS = require("exceljs"); // Audit disabled
 const { createFightEngine } = require("./fight");
 
 const client = new Client({
@@ -137,9 +137,9 @@ const ANNOUNCER_EVERY_ROUNDS = 6;    // was 4
 const AUDIENCE_CHANCE        = 0.10; // was 0.20
 const META_CHANCE            = 0.02; // was 0.06
 const POST_FIGHT_DECISION_MS = 10000;
-const AUDIT_USER_ID         = "323990280925872128";
-const auditMemberGuilds = new Set((process.env.AUDIT_MEMBER_GUILD_IDS || "").split(",").map(s => s.trim()).filter(Boolean));
-const auditExportsInProgress = new Set();
+// const AUDIT_USER_ID         = "323990280925872128";
+// const auditMemberGuilds = new Set((process.env.AUDIT_MEMBER_GUILD_IDS || "").split(",").map(s => s.trim()).filter(Boolean));
+// const auditExportsInProgress = new Set();
 
 const { runFight } = createFightEngine({
   MAX_HP,
@@ -182,10 +182,11 @@ const commands = [
     )
     .addSubcommand((sub) =>
       sub.setName("help").setDescription("How Unfriendly MMA works")
-    )
-    .addSubcommand((sub) =>
-      sub.setName("audit").setDescription("Restricted operator view of servers this bot is in")
     ),
+    // Audit temporarily disabled.
+    // .addSubcommand((sub) =>
+    //   sub.setName("audit").setDescription("Restricted operator view of servers this bot is in")
+    // ),
 ].map((cmd) => cmd.toJSON());
 
 // ── Register slash commands ───────────────────────────────────────────────────
@@ -208,62 +209,66 @@ client.on("interactionCreate", async (interaction) => {
   if (interaction.isButton()) {
     const [action, challengerId, defenderId] = interaction.customId.split(":");
 
+//     if (action === "audit_export") {
+//       if (interaction.user.id !== AUDIT_USER_ID) {
+//         return interaction.reply({ content: "This button isn't for you.", ephemeral: true });
+//       }
+//       const guild = client.guilds.cache.get(challengerId);
+//       if (!guild) return interaction.reply({ content: "Server unavailable.", ephemeral: true });
+//       if (auditExportsInProgress.size) return interaction.reply({ content: "An audit export is already running.", ephemeral: true });
+//       auditExportsInProgress.add(guild.id);
+//       try {
+//         await interaction.deferReply({ ephemeral: true });
+//         const workbook = new ExcelJS.Workbook();
+//         const authorized = auditMemberGuilds.has(guild.id);
+//         const sheet = workbook.addWorksheet(authorized ? "Members" : "Summary");
+//         sheet.columns = [
+//           { width: 26 }, { width: 34 }, { width: 34 },
+//           { width: 14 }, { width: 18 }, { width: 10 },
+//         ];
+//         sheet.addRows([
+//           ["Server", guild.name],
+//           ["Server ID", String(guild.id)],
+//           ["Members (reported)", guild.memberCount],
+//           ["Generated", new Date().toISOString()],
+//           ["Server owner ID", String(guild.ownerId)],
+//         ]);
+//         // Full rosters only for explicitly approved servers.
+//         if (authorized) {
+//           const members = await guild.members.fetch({ time: 120000 });
+//           sheet.addRow(["Exported members", members.size]);
+//           sheet.addRow([]);
+//           const header = sheet.addRow(["Discord ID", "Username", "Display name", "Owner", "Administrator", "Bot"]);
+//           header.font = { bold: true, color: { argb: "FFFFFFFF" } };
+//           header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF5865F2" } };
+//           const ordered = [...members.values()].sort((a, b) => {
+//             const rank = m => m.id === guild.ownerId ? 0 : m.permissions.has(PermissionsBitField.Flags.Administrator) ? 1 : 2;
+//             return rank(a) - rank(b) || a.displayName.localeCompare(b.displayName);
+//           });
+//           for (const member of ordered) {
+//             const row = sheet.addRow([
+//               String(member.id), member.user.username, member.displayName,
+//               member.id === guild.ownerId ? "Yes" : "No",
+//               member.permissions.has(PermissionsBitField.Flags.Administrator) ? "Yes" : "No",
+//               member.user.bot ? "Yes" : "No",
+//             ]);
+//             row.getCell(1).numFmt = "@";
+//           }
+//           sheet.autoFilter = { from: { row: header.number, column: 1 }, to: { row: sheet.rowCount, column: 6 } };
+//           sheet.views = [{ state: "frozen", ySplit: header.number }];
+//         }
+//         const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
+//         return await interaction.editReply({
+//           content: authorized ? "Authorized membership audit." : "Aggregate population audit.",
+//           files: [new AttachmentBuilder(buffer, { name: `audit-${guild.id}.xlsx` })],
+//         });
+//       } finally {
+//         auditExportsInProgress.delete(guild.id);
+//       }
+//     }
+
     if (action === "audit_export") {
-      if (interaction.user.id !== AUDIT_USER_ID) {
-        return interaction.reply({ content: "This button isn't for you.", ephemeral: true });
-      }
-      const guild = client.guilds.cache.get(challengerId);
-      if (!guild) return interaction.reply({ content: "Server unavailable.", ephemeral: true });
-      if (auditExportsInProgress.size) return interaction.reply({ content: "An audit export is already running.", ephemeral: true });
-      auditExportsInProgress.add(guild.id);
-      try {
-        await interaction.deferReply({ ephemeral: true });
-        const workbook = new ExcelJS.Workbook();
-        const authorized = auditMemberGuilds.has(guild.id);
-        const sheet = workbook.addWorksheet(authorized ? "Members" : "Summary");
-        sheet.columns = [
-          { width: 26 }, { width: 34 }, { width: 34 },
-          { width: 14 }, { width: 18 }, { width: 10 },
-        ];
-        sheet.addRows([
-          ["Server", guild.name],
-          ["Server ID", String(guild.id)],
-          ["Members (reported)", guild.memberCount],
-          ["Generated", new Date().toISOString()],
-          ["Server owner ID", String(guild.ownerId)],
-        ]);
-        // Full rosters only for explicitly approved servers.
-        if (authorized) {
-          const members = await guild.members.fetch({ time: 120000 });
-          sheet.addRow(["Exported members", members.size]);
-          sheet.addRow([]);
-          const header = sheet.addRow(["Discord ID", "Username", "Display name", "Owner", "Administrator", "Bot"]);
-          header.font = { bold: true, color: { argb: "FFFFFFFF" } };
-          header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF5865F2" } };
-          const ordered = [...members.values()].sort((a, b) => {
-            const rank = m => m.id === guild.ownerId ? 0 : m.permissions.has(PermissionsBitField.Flags.Administrator) ? 1 : 2;
-            return rank(a) - rank(b) || a.displayName.localeCompare(b.displayName);
-          });
-          for (const member of ordered) {
-            const row = sheet.addRow([
-              String(member.id), member.user.username, member.displayName,
-              member.id === guild.ownerId ? "Yes" : "No",
-              member.permissions.has(PermissionsBitField.Flags.Administrator) ? "Yes" : "No",
-              member.user.bot ? "Yes" : "No",
-            ]);
-            row.getCell(1).numFmt = "@";
-          }
-          sheet.autoFilter = { from: { row: header.number, column: 1 }, to: { row: sheet.rowCount, column: 6 } };
-          sheet.views = [{ state: "frozen", ySplit: header.number }];
-        }
-        const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
-        return await interaction.editReply({
-          content: authorized ? "Authorized membership audit." : "Aggregate population audit.",
-          files: [new AttachmentBuilder(buffer, { name: `audit-${guild.id}.xlsx` })],
-        });
-      } finally {
-        auditExportsInProgress.delete(guild.id);
-      }
+      return interaction.reply({ content: "Audit functionality is currently disabled.", ephemeral: true });
     }
 
     if (!["mma_accept", "mma_decline"].includes(action)) return;
@@ -338,89 +343,93 @@ client.on("interactionCreate", async (interaction) => {
 
   const sub = interaction.options.getSubcommand();
 
-  // ── /unfriendly-mma audit ──────────────────────────────────────────────────
+//   // ── /unfriendly-mma audit ──────────────────────────────────────────────────
+//   if (sub === "audit") {
+//     if (interaction.user.id !== AUDIT_USER_ID) {
+//       return interaction.reply({ content: "This command isn't for you.", ephemeral: true });
+//     }
+
+//     await interaction.deferReply({ ephemeral: true });
+
+//     const guilds = [...client.guilds.cache.values()].sort((a, b) => b.memberCount - a.memberCount);
+//     const embeds = [];
+
+//     for (const cached of guilds) {
+//       let guild = cached;
+//       try {
+//         guild = await client.guilds.fetch(cached.id, { withCounts: true, force: true });
+//       } catch { /* cached guild is enough */ }
+
+//       const members = guild.approximateMemberCount ?? guild.memberCount ?? cached.memberCount ?? "?";
+//       const online = guild.approximatePresenceCount;
+//       const me = guild.members?.me ?? cached.members?.me;
+//       const canTimeout = !!me?.permissions?.has(PermissionsBitField.Flags.ModerateMembers);
+//       const joined = guild.joinedTimestamp
+//         ? new Date(guild.joinedTimestamp).toISOString().slice(0, 10)
+//         : "unknown";
+
+//       let link = "none";
+//       if (guild.vanityURLCode) {
+//         link = `https://discord.gg/${guild.vanityURLCode}`;
+//       } else {
+//         const channel = guild.channels.cache.find((ch) => {
+//           if (!ch.isTextBased?.() || ch.isThread?.()) return false;
+//           return ch.permissionsFor(me)?.has(PermissionsBitField.Flags.CreateInstantInvite);
+//         });
+//         if (!me) link = "bot member not cached";
+//         else if (!channel) link = "no Create Invite permission";
+//         else {
+//           try {
+//             const invite = await channel.createInvite({
+//               maxAge: 60 * 60 * 24,
+//               maxUses: 1,
+//               unique: true,
+//               reason: "Operator audit",
+//             });
+//             link = invite.url;
+//           } catch {
+//             link = "invite failed";
+//           }
+//         }
+//       }
+
+//       embeds.push(
+//         new EmbedBuilder()
+//           .setColor(0x5865f2)
+//           .setTitle(guild.name)
+//           .setDescription(
+//             [
+//               `**ID** \`${guild.id}\``,
+//               `**Members** ${members}${online != null ? ` · **Online** ~${online}` : ""}`,
+//               `**Bot joined** ${joined}`,
+//               `**Timeouts** ${canTimeout ? "allowed (Moderate Members)" : "off"}`,
+//               `**Link** ${link}`,
+//             ].join("\n")
+//           )
+//       );
+//     }
+
+//     if (embeds.length === 0) {
+//       return interaction.editReply({ content: "This bot isn't in any servers." });
+//     }
+
+//     const header = `**${embeds.length}** server${embeds.length === 1 ? "" : "s"}. Invites last 24 hours and work once, unless the server has a vanity link.`;
+//     await interaction.editReply({ content: header });
+//     for (let i = 0; i < embeds.length; i++) {
+//       const guildId = guilds[i].id;
+//       const row = new ActionRowBuilder().addComponents(
+//         new ButtonBuilder()
+//           .setCustomId(`audit_export:${guildId}`)
+//           .setLabel(auditMemberGuilds.has(guildId) ? "Download Members (.xlsx)" : "Download Summary (.xlsx)")
+//           .setStyle(ButtonStyle.Secondary)
+//       );
+//       await interaction.followUp({ embeds: [embeds[i]], components: [row], ephemeral: true });
+//     }
+//     return;
+//   }
+
   if (sub === "audit") {
-    if (interaction.user.id !== AUDIT_USER_ID) {
-      return interaction.reply({ content: "This command isn't for you.", ephemeral: true });
-    }
-
-    await interaction.deferReply({ ephemeral: true });
-
-    const guilds = [...client.guilds.cache.values()].sort((a, b) => b.memberCount - a.memberCount);
-    const embeds = [];
-
-    for (const cached of guilds) {
-      let guild = cached;
-      try {
-        guild = await client.guilds.fetch(cached.id, { withCounts: true, force: true });
-      } catch { /* cached guild is enough */ }
-
-      const members = guild.approximateMemberCount ?? guild.memberCount ?? cached.memberCount ?? "?";
-      const online = guild.approximatePresenceCount;
-      const me = guild.members?.me ?? cached.members?.me;
-      const canTimeout = !!me?.permissions?.has(PermissionsBitField.Flags.ModerateMembers);
-      const joined = guild.joinedTimestamp
-        ? new Date(guild.joinedTimestamp).toISOString().slice(0, 10)
-        : "unknown";
-
-      let link = "none";
-      if (guild.vanityURLCode) {
-        link = `https://discord.gg/${guild.vanityURLCode}`;
-      } else {
-        const channel = guild.channels.cache.find((ch) => {
-          if (!ch.isTextBased?.() || ch.isThread?.()) return false;
-          return ch.permissionsFor(me)?.has(PermissionsBitField.Flags.CreateInstantInvite);
-        });
-        if (!me) link = "bot member not cached";
-        else if (!channel) link = "no Create Invite permission";
-        else {
-          try {
-            const invite = await channel.createInvite({
-              maxAge: 60 * 60 * 24,
-              maxUses: 1,
-              unique: true,
-              reason: "Operator audit",
-            });
-            link = invite.url;
-          } catch {
-            link = "invite failed";
-          }
-        }
-      }
-
-      embeds.push(
-        new EmbedBuilder()
-          .setColor(0x5865f2)
-          .setTitle(guild.name)
-          .setDescription(
-            [
-              `**ID** \`${guild.id}\``,
-              `**Members** ${members}${online != null ? ` · **Online** ~${online}` : ""}`,
-              `**Bot joined** ${joined}`,
-              `**Timeouts** ${canTimeout ? "allowed (Moderate Members)" : "off"}`,
-              `**Link** ${link}`,
-            ].join("\n")
-          )
-      );
-    }
-
-    if (embeds.length === 0) {
-      return interaction.editReply({ content: "This bot isn't in any servers." });
-    }
-
-    const header = `**${embeds.length}** server${embeds.length === 1 ? "" : "s"}. Invites last 24 hours and work once, unless the server has a vanity link.`;
-    await interaction.editReply({ content: header });
-    for (let i = 0; i < embeds.length; i++) {
-      const guildId = guilds[i].id;
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId(`audit_export:${guildId}`)
-          .setLabel(auditMemberGuilds.has(guildId) ? "Download Members (.xlsx)" : "Download Summary (.xlsx)")
-          .setStyle(ButtonStyle.Secondary)
-      );
-      await interaction.followUp({ embeds: [embeds[i]], components: [row], ephemeral: true });
-    }
-    return;
+    return interaction.reply({ content: "Audit functionality is currently disabled.", ephemeral: true });
   }
 
   // ── /unfriendly-mma help ───────────────────────────────────────────────────
